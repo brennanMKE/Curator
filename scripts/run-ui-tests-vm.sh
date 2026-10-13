@@ -187,7 +187,7 @@ log "Cloning $GOLDEN → $CLONE"
 tart clone "$GOLDEN" "$CLONE"
 
 log "Booting $CLONE (headless, export mounted read-only)"
-tart run "$CLONE" --no-graphics --dir=run:"$EXPORT":ro >"$EXPORT/tart-run.log" 2>&1 &
+tart run "$CLONE" --no-graphics --no-audio --dir=run:"$EXPORT":ro >"$EXPORT/tart-run.log" 2>&1 &
 boot_deadline=$(( SECONDS + BOOT_TIMEOUT_SECS ))
 until tart exec "$CLONE" true >/dev/null 2>&1; do
   (( SECONDS < boot_deadline )) || fail "Guest did not become reachable within ${BOOT_TIMEOUT_SECS}s"
