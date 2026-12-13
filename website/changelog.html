@@ -27,6 +27,12 @@
 
     <main class="wrap prose">
         <h1>Changelog</h1>
+        <h2 id="v0-1-5">Curator 0.1.5</h2>
+        <p>Curator reconnects by itself when Plex goes away.</p>
+        <ul>
+            <li><strong>Reconnects:</strong> if the Plex server stops answering while Curator is open (asleep, restarting, or the network dropped), Curator notices within a minute, shows the error and keeps trying: after 5, 10, 20 and 40 seconds, then every minute. It also tries again when your Mac wakes. Before, it kept showing a dead connection until you quit.</li>
+            <li><strong>Diagnostics:</strong> Curator logs which build is running, which settings are set (never their values), and each connection attempt with why it failed. About shows the build.</li>
+        </ul>
         <h2 id="v0-1-4">Curator 0.1.4</h2>
         <p>See a title's bonus features.</p>
         <ul>
