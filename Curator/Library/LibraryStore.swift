@@ -29,19 +29,26 @@ final class LibraryStore {
     @ObservationIgnored private var generation = 0
 
     func refresh(using settings: SettingsStore) async {
-        generation += 1
-        let current = generation
-
         guard settings.serverURL != nil || settings.serverAddress.trimmed.isEmpty else {
+            generation += 1
             reset(to: .failed(.invalidServerURL))
             return
         }
         guard let client = settings.plexClient else {
+            generation += 1
+            Log.plex.notice("Not connecting: Plex isn't configured (\(settings.summary, privacy: .public))")
             reset(to: .notConfigured)
             return
         }
+        await connect(with: client)
+    }
+
+    func connect(with client: PlexClient) async {
+        generation += 1
+        let current = generation
 
         status = .connecting
+        Log.plex.notice("Connecting to \(client.baseURL.absoluteString, privacy: .public)")
         do {
             async let info = client.serverInfo()
             let sections = try await client.sections().filter { $0.kind != .other }
@@ -53,13 +60,30 @@ final class LibraryStore {
             self.libraries = counted
             self.lastRefreshed = .now
             self.status = .connected
-            Log.plex.info("Connected to \(server.friendlyName ?? "Plex", privacy: .public): \(counted.count) libraries")
+            Log.plex.notice("Connected to \(server.friendlyName ?? "Plex", privacy: .public): \(counted.count) libraries")
         } catch PlexError.cancelled {
             // Superseded by a newer connect, which owns the status now.
             return
         } catch {
             guard current == generation else { return }
-            reset(to: .failed(error as? PlexError ?? .unreachable(error.localizedDescription)))
+            let failure = error as? PlexError ?? .unreachable(error.localizedDescription)
+            Log.plex.error("Connecting to \(client.baseURL.absoluteString, privacy: .public) failed: \(failure.errorDescription ?? "unknown error", privacy: .public)")
+            reset(to: .failed(failure))
+        }
+    }
+
+    /// Whether the server still answers, checked while polling: nil if it does (or if Curator
+    /// isn't connected), else why not. A server that goes away after connecting (asleep,
+    /// restarting, the tailnet dropping) otherwise leaves the status at `.connected` forever.
+    func checkConnection(using client: PlexClient) async -> PlexError? {
+        guard status == .connected else { return nil }
+        do {
+            _ = try await client.serverInfo()
+            return nil
+        } catch PlexError.cancelled {
+            return nil
+        } catch {
+            return error as? PlexError ?? .unreachable(error.localizedDescription)
         }
     }
 

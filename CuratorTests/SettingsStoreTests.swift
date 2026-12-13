@@ -67,4 +67,14 @@ struct SettingsStoreTests {
         #expect(reloaded.plexToken == "token")
         #expect(reloaded.isPlexConfigured)
     }
+
+    @Test func summaryNamesSettingsWithoutSecrets() {
+        let store = SettingsStore(fileURL: tempURL())
+        #expect(store.summary == "PLEX_URL=unset PLEX_TOKEN=unset TMDB_API_KEY=unset")
+        store.serverAddress = "joe"
+        store.plexToken = "secret-token"
+        store.tmdbKey = "secret-key"
+        #expect(store.summary == "PLEX_URL=http://joe:32400 PLEX_TOKEN=set TMDB_API_KEY=set")
+        #expect(!store.summary.contains("secret"))
+    }
 }

@@ -24,6 +24,16 @@ nonisolated enum PlexError: LocalizedError, Equatable {
         }
     }
 
+    /// A failure that may clear up by itself (server busy, restarting, asleep or off the
+    /// network), so Curator keeps trying. Bad settings and refused tokens wait for the person.
+    var isTransient: Bool {
+        switch self {
+        case .unreachable: true
+        case .http(let status): status >= 500
+        default: false
+        }
+    }
+
     var errorDescription: String? {
         switch self {
         case .notConfigured: "Plex isn't set up yet"

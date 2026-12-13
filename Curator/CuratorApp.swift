@@ -59,6 +59,16 @@ private struct CuratorCommands: Commands {
     @FocusedValue(\.focusSearch) private var focusSearch
 
     var body: some Commands {
+        CommandGroup(replacing: .appInfo) {
+            Button("About Curator") {
+                // The standard panel shows "Version <applicationVersion> (<version>)".
+                let build = BuildInfo.current
+                NSApplication.shared.orderFrontStandardAboutPanel(options: [
+                    .applicationVersion: build.version,
+                    .version: build.buildDescription,
+                ])
+            }
+        }
         CommandGroup(after: .appInfo) {
             if updater.isConfigured {
                 Button("Check for Updates…") { updater.checkForUpdates() }

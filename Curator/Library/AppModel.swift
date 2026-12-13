@@ -1,5 +1,7 @@
+import AppKit
 import Foundation
 import Observation
+import os
 
 /// What a store needs to talk to Plex: a client and the libraries it serves.
 nonisolated struct PlexContext: Sendable {
@@ -38,12 +40,22 @@ final class AppModel {
     private static let librarySortKey = "librarySort"
     /// Settings save on every keystroke; reconnect once typing settles.
     static let settingsDebounce: Duration = .milliseconds(600)
+    /// Gives the network a moment to come up after wake.
+    static let wakeDelay: Duration = .seconds(3)
+
+    /// How long to wait before reconnect attempt `attempt` (0-based) after a transient
+    /// failure: 5, 10, 20, 40 seconds, then every minute.
+    nonisolated static func retryDelay(attempt: Int) -> Duration {
+        .seconds(min(5 * (1 << min(attempt, 4)), 60))
+    }
 
     @ObservationIgnored private var browseStores: [String: BrowseStore] = [:]
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var connectTask: Task<Void, Never>?
     @ObservationIgnored private var pollTask: Task<Void, Never>?
     @ObservationIgnored private var tmdbTask: Task<Void, Never>?
+    @ObservationIgnored private var retryTask: Task<Void, Never>?
+    @ObservationIgnored private var wakeTask: Task<Void, Never>?
     @ObservationIgnored private var connectedServerID: String?
 
     init(settings: SettingsStore = SettingsStore(), recent: RecentStore = RecentStore(), defaults: UserDefaults = .standard) {
@@ -70,12 +82,23 @@ final class AppModel {
 
         connect(after: .zero)
         validateTMDB(after: .zero)
+
+        // After sleep the network (Wi-Fi, the tailnet) may be back before Plex answers;
+        // reconnect if the last attempt failed rather than waiting out the retry delay.
+        wakeTask = Task { [weak self] in
+            for await _ in NSWorkspace.shared.notificationCenter.notifications(named: NSWorkspace.didWakeNotification) {
+                guard let self else { return }
+                if case .failed = library.status { connect(after: Self.wakeDelay) }
+            }
+        }
     }
 
     /// The app's model. In Debug builds, UI tests launch with `CURATOR_UI_TEST=1` to get
     /// throwaway settings seeded from `CURATOR_PLEX_URL`, `CURATOR_PLEX_TOKEN` and
     /// `CURATOR_TMDB_API_KEY`, so a test run never reads or writes the real settings.
     static func forLaunch() -> AppModel {
+        // Names the exact build and copy, since several can be installed (see BuildInfo).
+        Log.app.notice("Curator \(BuildInfo.current.description, privacy: .public), commit \(BuildInfo.current.commit ?? "unknown", privacy: .public), at \(Bundle.main.bundlePath, privacy: .public)")
         #if DEBUG
         let environment = ProcessInfo.processInfo.environment
         if environment["CURATOR_UI_TEST"] == "1" {
@@ -121,9 +144,13 @@ final class AppModel {
 
     // MARK: Work
 
-    private func connect(after delay: Duration) {
+    /// One connection attempt. A transient failure schedules the next attempt, so Curator
+    /// recovers by itself once Plex answers again (a hung or restarting server, a laptop
+    /// away from home before the tailnet is up). Any newer connect cancels the retry.
+    private func connect(after delay: Duration, attempt: Int = 0) {
         connectTask?.cancel()
         pollTask?.cancel()
+        retryTask?.cancel()
         connectTask = Task { [weak self] in
             if delay > .zero {
                 try? await Task.sleep(for: delay)
@@ -133,6 +160,18 @@ final class AppModel {
             await library.refresh(using: settings)
             guard !Task.isCancelled else { return }
             didConnect()
+            scheduleRetry(after: attempt)
+        }
+    }
+
+    private func scheduleRetry(after attempt: Int) {
+        guard case .failed(let error) = library.status, error.isTransient else { return }
+        let delay = Self.retryDelay(attempt: attempt)
+        Log.plex.notice("Will try connecting again in \(delay.components.seconds) s")
+        retryTask = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled, let self else { return }
+            connect(after: .zero, attempt: attempt + 1)
         }
     }
 
@@ -170,6 +209,14 @@ final class AppModel {
             while !Task.isCancelled {
                 try? await Task.sleep(for: Self.pollInterval)
                 guard !Task.isCancelled, let self else { return }
+                if let client = settings.plexClient,
+                   let failure = await library.checkConnection(using: client) {
+                    // Reconnecting shows the failure and, if it's transient, keeps retrying.
+                    guard !Task.isCancelled else { return }
+                    Log.plex.notice("Lost the connection to Plex (\(failure.errorDescription ?? "unknown error", privacy: .public)); reconnecting")
+                    connect(after: .zero)
+                    return
+                }
                 await recent.load()
                 details.refreshExtras()
                 if let client = settings.plexClient {

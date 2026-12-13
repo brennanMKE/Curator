@@ -48,6 +48,13 @@ final class SettingsStore {
         serverAddress = file[Key.serverAddress] ?? ""
         plexToken = file[Key.plexToken] ?? ""
         tmdbKey = file[Key.tmdbKey] ?? ""
+        Log.settings.notice("Settings from \(fileURL.path, privacy: .public): \(self.summary, privacy: .public)")
+    }
+
+    /// Which settings are set, never their values (the address is shown; it isn't secret).
+    var summary: String {
+        let address = serverURL?.absoluteString ?? (serverAddress.trimmed.isEmpty ? "unset" : "invalid")
+        return "\(Key.serverAddress)=\(address) \(Key.plexToken)=\(plexToken.trimmed.isEmpty ? "unset" : "set") \(Key.tmdbKey)=\(tmdbKey.trimmed.isEmpty ? "unset" : "set")"
     }
 
     static var defaultFileURL: URL {
