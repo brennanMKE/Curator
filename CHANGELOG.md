@@ -3,6 +3,17 @@
 Release notes for each version. `scripts/publish-release.sh` uses the section for the version
 being released.
 
+## 0.1.5
+
+Curator reconnects by itself when Plex goes away.
+
+- **Reconnects:** if the Plex server stops answering while Curator is open (asleep,
+  restarting, or the network dropped), Curator notices within a minute, shows the error and
+  keeps trying: after 5, 10, 20 and 40 seconds, then every minute. It also tries again when
+  your Mac wakes. Before, it kept showing a dead connection until you quit.
+- **Diagnostics:** Curator logs which build is running, which settings are set (never their
+  values), and each connection attempt with why it failed. About shows the build.
+
 ## 0.1.4
 
 See a title's bonus features.
