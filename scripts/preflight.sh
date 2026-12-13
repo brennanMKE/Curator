@@ -90,8 +90,14 @@ SPARKLE_KEY="${SPARKLE_KEY_FILE:-$HOME/.sparkle/Curator.key}"
 if [[ -f "$SPARKLE_KEY" ]]; then
     pass "Sparkle key at $SPARKLE_KEY"
     # Derive the public key from the private seed and compare it with the one the app ships.
+    # macOS's own openssl (LibreSSL) can't load Ed25519 keys, so prefer Homebrew's OpenSSL.
+    ed_openssl=openssl
+    for candidate in /opt/homebrew/bin/openssl /usr/local/bin/openssl; do
+        [[ -x "$candidate" ]] && { ed_openssl="$candidate"; break; }
+    done
     derived="$( { printf '\x30\x2e\x02\x01\x00\x30\x05\x06\x03\x2b\x65\x70\x04\x22\x04\x20'; base64 -d < "$SPARKLE_KEY"; } \
-        | openssl pkey -inform DER -pubout -outform DER 2>/dev/null | tail -c 32 | base64)"
+        | "$ed_openssl" pkey -inform DER -pubout -outform DER 2>/dev/null | tail -c 32 | base64)"
+    [[ -n "$derived" ]] || warn "$ed_openssl can't read Ed25519 keys; install OpenSSL (brew install openssl) to check the Sparkle key"
     # sed, not awk -F=: base64 keys end in "=".
     shipped="$(sed -n 's/^SU_PUBLIC_ED_KEY *= *//p' "$XCCONFIG" | tr -d ' ')"
     [[ -n "$derived" && "$derived" == "$shipped" ]] && pass "key matches SU_PUBLIC_ED_KEY in Config/App.xcconfig" \
